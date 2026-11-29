@@ -48,6 +48,9 @@ jobs:
         run: python scripts/ci-env.py
       - name: Установить закреплённый Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
+      - name: Проверить стек сборочных программ Windows
+        if: runner.os == 'Windows'
+        run: python scripts/check-windows-stack.py
       - name: Восстановить кэш Cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -55,7 +58,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ matrix.platform }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'ci/dependencies.json') }}
+          key: cargo-${{ matrix.platform }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'ci/dependencies.json', 'scripts/ci-env.py', 'scripts/check-windows-stack.py') }}
       - name: Восстановить SDK FFmpeg
         id: sdk-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

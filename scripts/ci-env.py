@@ -19,6 +19,10 @@ if os.name == "nt":
         raise RuntimeError(f"Не найден libclang: {llvm}")
     environment.update(LIBCLANG_PATH=str(llvm), RUSTFLAGS="-C target-feature=+crt-static",
                        CARGO_BUILD_TARGET="x86_64-pc-windows-msvc")
+    # bindgen в ffmpeg-sys-next переполняет стандартный стек главного потока.
+    # RUSTFLAGS с явным target не передаются сборочным программам, а _LINK_
+    # применяется MSVC также при их линковке. Добавляем после прежних опций.
+    environment["_LINK_"] = (os.environ.get("_LINK_", "") + " /STACK:16777216").strip()
 else:
     environment.update(PKG_CONFIG_PATH=str(sdk / "lib/pkgconfig"), LD_LIBRARY_PATH=str(sdk / "lib"),
                        CARGO_BUILD_TARGET="x86_64-unknown-linux-gnu")
