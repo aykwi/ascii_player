@@ -37,10 +37,6 @@ cargo run --release -- videos/input/video.mp4
 
 ## Готовые сборки и GitHub Actions
 
-После отправки исходников на GitHub workflow `.github/workflows/build.yml`
-автоматически запускается при push, pull request и вручную через вкладку Actions.
-Выпускаются два архива для x86-64:
-
 - Windows 10/11: `ascii-player-<версия>-windows-x86_64.zip`;
 - Linux на glibc 2.35 или новее: `ascii-player-<версия>-linux-x86_64.tar.gz`.
 
