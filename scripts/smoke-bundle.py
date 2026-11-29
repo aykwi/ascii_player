@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -76,10 +77,14 @@ def main():
         environment = dict(os.environ)
         for name in ("FFMPEG_DIR", "ASCII_PLAYER_FFMPEG_DIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
             environment.pop(name, None)
-        environment["WGPU_BACKEND"] = "dx12" if windows else "vulkan"
-        if windows:
-            environment["WGPU_DX12_COMPILER"] = "fxc"
-        elif not args.hardware:
+        environment["WGPU_BACKEND"] = "dx12" if windows and args.hardware else "vulkan"
+        if windows and not args.hardware:
+            loader = Path(environment.get("ASCII_PLAYER_TEST_VULKAN_LOADER", ""))
+            if not loader.is_file() or not environment.get("VK_DRIVER_FILES"):
+                raise RuntimeError("Сначала выполни scripts/prepare-software-vulkan.py")
+            # Loader требуется только виртуальной машине CI. Архив релиза не меняем.
+            shutil.copy2(loader, executable.parent / "vulkan-1.dll")
+        elif not windows and not args.hardware:
             if not environment.get("VK_ICD_FILENAMES"):
                 candidates = list(Path("/usr/share/vulkan/icd.d").glob("*lvp*.json"))
                 if not candidates:

@@ -40,6 +40,16 @@ cargo run --release -- videos/input/video.mp4
 - Windows 10/11: `ascii-player-<версия>-windows-x86_64.zip`;
 - Linux на glibc 2.35 или новее: `ascii-player-<версия>-linux-x86_64.tar.gz`.
 
+Готовые архивы и SHA-256 автоматически публикуются в [Releases](https://github.com/aykwi/ascii_player/releases)
+после сборки и проверок на Ubuntu 22.04/24.04 и Windows Server 2022/2025.
+Push в `main` создаёт предварительный релиз `build-<номер>`; push тега `v…` — обычный версионный релиз.
+Загрузка файлов вручную не требуется. Распакуй весь архив, затем запусти `ascii_player.exe`
+в Windows или `./ascii_player` в Linux. FFmpeg включён в комплект.
+
+В Windows CI экспорт проверяется через Mesa lavapipe/Vulkan: встроенный DirectX 12/WARP
+виртуальных машин терял устройство. Полный экспорт со звуком проверяется в обеих системах;
+версии тестовых драйверов и SHA-256 закреплены в `ci/software-vulkan.json`.
+
 
 ```bash
 # Указать выходной файл, только сохранить, без воспроизведения

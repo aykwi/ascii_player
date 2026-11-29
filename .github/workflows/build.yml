@@ -2,6 +2,8 @@ name: Сборка Windows и Linux
 
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -69,6 +71,8 @@ jobs:
           key: ffmpeg-${{ matrix.platform }}-${{ hashFiles('ci/dependencies.json', 'scripts/build-ffmpeg-linux.sh', 'scripts/fetch-ffmpeg.py') }}
       - name: Проверить форматирование
         run: cargo fmt --all -- --check
+      - name: Проверить правила публикации
+        run: python tools/check-release.py
       - name: Установить зависимости Linux
         if: runner.os == 'Linux'
         run: |
@@ -142,5 +146,42 @@ jobs:
             libwayland-client0 libwayland-cursor0 libwayland-egl1 \
             libdrm2 libgbm1 libgl1 libegl1 libxcb1 libxau6 libxdmcp6 libdecor-0-0 \
             libvulkan1 mesa-vulkan-drivers
+      - name: Восстановить загрузки программного Vulkan Windows
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/software-vulkan
+          key: software-vulkan-${{ hashFiles('ci/software-vulkan.json') }}
+      - name: Подготовить программный Vulkan Windows
+        if: runner.os == 'Windows'
+        run: python scripts/prepare-software-vulkan.py
       - name: Проверить распакованный архив
         run: python scripts/smoke-bundle.py --artifacts incoming
+
+  release:
+    name: Опубликовать файлы в Releases
+    needs: [build, smoke]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Получить скрипт публикации
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Подготовить Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Получить проверенные архивы Windows и Linux
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ascii-player-*
+          path: incoming
+          merge-multiple: true
+      - name: Опубликовать релиз с архивами и SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/publish-release.py --artifacts incoming
