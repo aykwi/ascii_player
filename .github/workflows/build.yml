@@ -1,0 +1,143 @@
+name: Сборка Windows и Linux
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: '1'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Сборка · ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            sdk: linux
+          - platform: windows-x86_64
+            runner: windows-2022
+            sdk: windows
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Получить исходники
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Подготовить Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Настроить версии и пути
+        run: python scripts/ci-env.py
+      - name: Установить закреплённый Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
+      - name: Восстановить кэш Cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ matrix.platform }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'ci/dependencies.json') }}
+      - name: Восстановить SDK FFmpeg
+        id: sdk-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .deps/ffmpeg
+            .cache/ffmpeg
+          key: ffmpeg-${{ matrix.platform }}-${{ hashFiles('ci/dependencies.json', 'scripts/build-ffmpeg-linux.sh', 'scripts/fetch-ffmpeg.py') }}
+      - name: Проверить форматирование
+        run: cargo fmt --all -- --check
+      - name: Установить зависимости Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang pkg-config nasm patchelf \
+            libudev-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev \
+            libxinerama-dev libxkbcommon-dev libwayland-dev libx264-dev libsdl2-dev
+      - name: Загрузить и проверить FFmpeg
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: python scripts/fetch-ffmpeg.py '${{ matrix.sdk }}'
+      - name: Собрать библиотеки FFmpeg для Linux
+        if: runner.os == 'Linux' && steps.sdk-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-ffmpeg-linux.sh .deps/ffmpeg .deps/ffmpeg-9.0.2
+      - name: Проверить код
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+      - name: Запустить модульные тесты
+        run: cargo test --release --locked --bin ascii_player
+      - name: Собрать приложение
+        run: cargo build --release --locked
+      - name: Собрать переносимый архив
+        run: python scripts/package.py '${{ matrix.platform }}' --sdk .deps/ffmpeg
+      - name: Сохранить архив и контрольную сумму
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ascii-player-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  smoke:
+    name: Проверка архива · ${{ matrix.runner }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+          - platform: windows-x86_64
+            runner: windows-2022
+          - platform: windows-x86_64
+            runner: windows-2025
+    steps:
+      - name: Получить проверки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Подготовить Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Получить готовый архив
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ascii-player-${{ matrix.platform }}
+          path: incoming
+      - name: Подготовить графический стек Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libudev1 libxkbcommon0 libx11-6 libxext6 libxcursor1 libxi6 \
+            libxrandr2 libxinerama1 libxrender1 libxss1 libxfixes3 libxxf86vm1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libdrm2 libgbm1 libgl1 libegl1 libxcb1 libxau6 libxdmcp6 libdecor-0-0 \
+            libvulkan1 mesa-vulkan-drivers
+      - name: Проверить распакованный архив
+        run: python scripts/smoke-bundle.py --artifacts incoming

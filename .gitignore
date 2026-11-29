@@ -1,0 +1,9 @@
+/target
+*.ascii.mp4
+.ascii-render-*/
+__pycache__/
+/dist/
+/.deps/
+/.cache/
+/.smoke/
+/videos/output/
