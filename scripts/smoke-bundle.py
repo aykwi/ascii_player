@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Проверить распакованный релиз отдельно от среды сборки."""
 import argparse
+from contextlib import contextmanager, ExitStack
 import hashlib
 import json
 import os
@@ -14,6 +15,33 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def windows_ci_driver(environment):
+    import ctypes
+    # Повышенный Windows runner игнорирует VK_DRIVER_FILES. Регистрируем только
+    # свой ICD на одноразовой машине CI и восстанавливаем значение после проверки.
+    if environment.get("GITHUB_ACTIONS") != "true" or not ctypes.windll.shell32.IsUserAnAdmin():
+        yield
+        return
+    import winreg
+    name = environment["VK_DRIVER_FILES"]
+    access = winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE | winreg.KEY_WOW64_64KEY
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Khronos\Vulkan\Drivers", 0, access) as key:
+        try:
+            previous = winreg.QueryValueEx(key, name)
+        except FileNotFoundError:
+            previous = None
+        winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, 0)
+        print("Lavapipe временно зарегистрирован для повышенного Windows runner.", flush=True)
+        try:
+            yield
+        finally:
+            if previous is None:
+                winreg.DeleteValue(key, name)
+            else:
+                winreg.SetValueEx(key, name, 0, previous[1], previous[0])
 
 
 def sha256(path):
@@ -38,7 +66,7 @@ def main():
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise RuntimeError("Эта сборка предназначена для x86-64")
     ROOT.joinpath(".smoke").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="проверка архива ", dir=ROOT / ".smoke") as temporary:
+    with ExitStack() as cleanup, tempfile.TemporaryDirectory(prefix="проверка архива ", dir=ROOT / ".smoke") as temporary:
         unpacked = Path(temporary)
         if windows:
             import ctypes
@@ -84,6 +112,13 @@ def main():
                 raise RuntimeError("Сначала выполни scripts/prepare-software-vulkan.py")
             # Loader требуется только виртуальной машине CI. Архив релиза не меняем.
             shutil.copy2(loader, executable.parent / "vulkan-1.dll")
+            environment["VK_LOADER_DEBUG"] = "error,warn"
+            cleanup.enter_context(windows_ci_driver(environment))
+            probe = subprocess.run([environment["ASCII_PLAYER_TEST_VULKANINFO"], "--summary"],
+                                   env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45)
+            print(probe.stdout, flush=True)
+            if probe.returncode:
+                raise RuntimeError(f"Программный Vulkan не видит адаптер:\n{probe.stderr}")
         elif not windows and not args.hardware:
             if not environment.get("VK_ICD_FILENAMES"):
                 candidates = list(Path("/usr/share/vulkan/icd.d").glob("*lvp*.json"))

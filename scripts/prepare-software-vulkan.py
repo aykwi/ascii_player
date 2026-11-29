@@ -58,8 +58,11 @@ def main():
     with zipfile.ZipFile(loader) as archive:
         with archive.open(settings["loader"]["member"]) as source, runtime.open("wb") as target:
             shutil.copyfileobj(source, target)
+        with archive.open(settings["loader"]["probe_member"]) as source, (directory / "vulkaninfo.exe").open("wb") as target:
+            shutil.copyfileobj(source, target)
     environment = {"VK_DRIVER_FILES": str(icd), "VK_ICD_FILENAMES": str(icd),
-                   "ASCII_PLAYER_TEST_VULKAN_LOADER": str(runtime)}
+                   "ASCII_PLAYER_TEST_VULKAN_LOADER": str(runtime),
+                   "ASCII_PLAYER_TEST_VULKANINFO": str(directory / "vulkaninfo.exe")}
     if os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
             for key, value in environment.items():
